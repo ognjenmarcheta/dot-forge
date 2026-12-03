@@ -248,7 +248,8 @@ Short version below. Click a group for the details.
   without it. `dot find "…"` shows matches and why.
 - **Self-healing typos:** after a failed command with an obvious mistake, a 💡
   fix shows under the prompt. `Ctrl+G` on the empty line (or `F1`) puts it on
-  the command line. It never runs it. `DOT_FIX=0` turns it off.
+  the command line. It never runs it. `DOT_FIX=0` turns it off. A stray `;`
+  in a command's name (`gi;t status`) is fixed at once, without asking Claude.
 - **Terminal recall:** every command's output (not full-screen apps), secrets
   masked, is kept locally for 30 days: `dot recall 5173`, `--here`, `--last 5`,
   `--ai "what port did the api say yesterday?"`, `--forget`. `DOT_RECALL=0` = off.

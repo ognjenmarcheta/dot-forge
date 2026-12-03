@@ -19,6 +19,30 @@ if [ -n "$screen_file" ]; then
     fi
 fi
 
+# "command not found" with a stray ; inside the command's name (the key next
+# to l and p, e.g. gi;t or c;ear): answered here, at once, without asking Claude.
+stray_semicolon() {
+    local first rest left right try
+    [ "$status" = 127 ] || return 1
+    first="${cmd%%[[:space:]]*}"
+    rest="${cmd#"$first"}"
+    case "$first" in *\;*\;*) return 1 ;; ?*\;?*) ;; *) return 1 ;; esac
+    left="${first%%;*}"
+    right="${first#*;}"
+    case "$left$right" in *[!A-Za-z0-9._+-]*) return 1 ;; esac
+    # two real commands in a row (cd;foo) is not this typo
+    command -v "$left" >/dev/null 2>&1 && return 1
+    command -v "$right" >/dev/null 2>&1 && return 1
+    for try in "$left$right" "${left}l$right" "${left}p$right"; do
+        if command -v "$try" >/dev/null 2>&1; then
+            printf '%s%s\n' "$try" "$rest"
+            return 0
+        fi
+    done
+    return 1
+}
+stray_semicolon && exit 0
+
 instruction='A shell command just failed. If the cause is an obvious mistake — a typo in
 the command, subcommand or flag, wrong argument order, a missing argument or
 option that the error message names, a path or name the error message suggests —

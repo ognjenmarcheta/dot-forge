@@ -86,13 +86,20 @@ done
 if have docker || have podman; then ok "container engine (dot try)"; else warn "no Docker / Podman — dot try off"; fi
 if have caddy; then
     ok "caddy (dot name)"
-    if "$DOT/config/scripts/dot-ports" trusted; then ok "Caddy's local certificates are trusted"
-    else warn "Caddy's certificates not trusted yet — the first \`dot name\` asks (or: caddy trust)"; fi
+    if [ ! -s "$CONFIG_HOME/dotfiles/names.tsv" ]; then
+        ok "dot name not used yet (the first name asks to trust Caddy's certificates)"
+    elif "$DOT/config/scripts/dot-ports" trusted; then ok "Caddy's local certificates are trusted"
+    else warn "Caddy's certificates not trusted yet — run: caddy trust"; fi
     if [ -z "${CI:-}" ]; then
+        # say the one command that turns it on; install.sh only when it was never set up
+        caddy_fix="re-run install.sh"
         if [ "$OS" = Darwin ]; then
-            launchctl print "gui/$(id -u)/software.byteforge.dot-caddy" >/dev/null 2>&1 && ok "Caddy service running" || warn "Caddy service off — re-run install.sh (dot name starts it by hand)"
+            caddy_plist="$HOME/Library/LaunchAgents/software.byteforge.dot-caddy.plist"
+            [ -f "$caddy_plist" ] && caddy_fix="run: launchctl load -w ~/Library/LaunchAgents/software.byteforge.dot-caddy.plist"
+            launchctl print "gui/$(id -u)/software.byteforge.dot-caddy" >/dev/null 2>&1 && ok "Caddy service running" || warn "Caddy service off — $caddy_fix (dot name starts it by hand)"
         elif have systemctl; then
-            systemctl --user is-active dot-caddy >/dev/null 2>&1 && ok "Caddy service running" || warn "Caddy service off — re-run install.sh (dot name starts it by hand)"
+            [ -f "$CONFIG_HOME/systemd/user/dot-caddy.service" ] && caddy_fix="run: systemctl --user enable --now dot-caddy (log: journalctl --user -u dot-caddy)"
+            systemctl --user is-active dot-caddy >/dev/null 2>&1 && ok "Caddy service running" || warn "Caddy service off — $caddy_fix (dot name starts it by hand)"
         fi
     fi
 else
