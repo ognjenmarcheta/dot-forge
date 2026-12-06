@@ -3,7 +3,8 @@
 #
 #   dot status          what changed in the repo (configs are links, so edits show up here)
 #   dot save "message"  commit everything and push
-#   dot upgrade         pull, re-link, upgrade tools (Neovim plugins stay pinned)
+#   dot upgrade         pull, re-link, upgrade tools (Neovim plugins stay pinned), then
+#                       restart WezTerm's sessions so every tab gets it (--keep-sessions)
 #   dot doctor [--nvim] check this machine matches the dotfiles
 #   dot edit            open the repo in your editor
 #   dot keys            cheat sheet of the shortcuts this setup adds
@@ -15,16 +16,25 @@
 #   dot load-game NAME  bring a saved workspace back (also after a reboot)
 #   dot games           list saves
 #   dot sync-history    sync shell history between your machines (atuin + Bitwarden)
-#   dot sessions [kill] WezTerm tabs kept in the background / end them all
+#   dot sessions [kill|restart]  WezTerm tabs kept in the background / end them all /
+#                       end them so reopening WezTerm starts fresh with the new setup
 #   dot new NAME        new project from Kaine Forge (--client acme, --local, --dry-run)
 #   dot night "repo: task"  Claude works on it overnight in a worktree (dot night = queue)
 #   dot recall PATTERN  search what your commands printed (--ai "question", --last 5)
+#   dot find "what"     a project by what it is: README, client, commits (z "…" uses it)
 #   dot habits          turn long commands you keep typing into aliases
 #   dot mode share [CLIENT]  screen-share mode (dot mode work to end)
 #   dot invite          a read-only browser link to one terminal tab (--for 2h, stop)
 #   dot try owner/repo  any repo in a throwaway container + a tour (list, shell, rm)
 #   dot janitor         free disk space old projects sit on (node_modules, caches…)
 #   dot evolve          this week's friction → a draft PR that fixes some of it
+#   dot hello           the ByteForge card new windows open with (setup = what's left to set up)
+#   dot fetch           the card with sparks, for screenshots
+#   dot tip             a feature you haven't used yet (next, all)
+#   dot ports           what's listening: port, project + branch, program, URL (kill / open PORT)
+#   dot name [NAME] [PORT]  https://NAME.localhost → that port, trusted cert (rm NAME; no args = list)
+#   dot wrapped         your week as a card: time per project, top commands, commits, agents
+#   dot credits         the same for today (--yesterday, --line = one line)
 #   cd "$(dot dir)"     go to the repo
 set -euo pipefail
 
@@ -36,12 +46,13 @@ find_repo() {
     printf '%s' "$HOME/Github/dotfiles"
 }
 DOT="$(find_repo)"
-[ -d "$DOT/.git" ] || { echo "dot: no dotfiles repo at $DOT (set DOTFILES_DIR)" >&2; exit 1; }
+[ -e "$DOT/.git" ] || { echo "dot: no dotfiles repo at $DOT (set DOTFILES_DIR)" >&2; exit 1; }
 
 keys() {
     cat <<'EOF'
-WezTerm  (leader = Alt+q, then the key)
+WezTerm  (leader = Alt+q, then the key; the tab bar lists the keys for 4 s, Esc cancels)
   Leader c / x        new tab / close pane         Leader | / -   split right / down
+  Cmd+W / Ctrl+Shift+W  close the tab (no "really?" — it just closes)
   Leader b / n        previous / next tab          Leader 0-9     go to tab
   Leader w / W        pick workspace / new one     Leader arrows  resize pane
   Ctrl+h/j/k/l        move between panes AND Neovim splits (falls through to the
@@ -64,10 +75,13 @@ WezTerm  (leader = Alt+q, then the key)
   save points         palette "Save game" / "Load game…", or dot save-game / load-game / games
   closing the window  tabs keep running; reopen WezTerm to get them back
                       (dot sessions = list them, dot sessions kill = end all)
+  dot upgrade         ends the sessions afterwards so every tab gets the new setup
+                      (asks first if Claude is running in a tab; --keep-sessions = don't)
 
 Shell
   z <name> / z <Tab>  jump to a frequent folder / pick from a menu
                       (a typo or missing letter → the closest folder)
+  z "what it is"      2+ words zoxide can't match → the project they describe (dot find)
   y                   yazi file manager (cd's to where you quit)
   → (right arrow)     accept the grey suggestion (zsh); Ctrl+→ takes one word
   Tab                 fuzzy completion menu with previews (zsh, fzf-tab)
@@ -76,10 +90,11 @@ Shell
   ll / lt             list with git status / tree   (entries are clickable)
   ai <request>        shell command from Claude    ai explain <cmd>
   ai fix              right after a failure: reads the error on screen, suggests a fix
-  F1                  use the 💡 fix suggested under the prompt after a typo (DOT_FIX=0 = off)
+  Ctrl+G (or F1)      on an empty line: use the 💡 fix shown after a typo (DOT_FIX=0 = off)
   Alt+V               push-to-talk: speak, press a key → ai "…" (speech stays on this machine)
   cd into a repo      after 3+ days away: welcome card (branch, PRs, CI, what others pushed)
-  Ctrl+G              navi: saved commands with blanks to fill in (~/.config/navi/cheats)
+  Ctrl+G              text on the line: plain English → command (nothing runs)
+                      empty line: the 💡 fix if one is shown, else navi (saved commands)
   tldr <cmd>          short examples instead of the man page
   Tab                 completions for gh, docker, kubectl, npm… (carapace)
   just / fx / xh      task runner / JSON viewer / friendlier curl
@@ -109,6 +124,23 @@ Work (AI uses your Claude subscription only — never an API key)
                       old Docker images, unused caches → asks, then frees (hint weekly)
   dot evolve          weekly from your failures, lookups and rituals: Claude fixes the
                       dotfiles at night and opens a draft PR (DOT_EVOLVE=0 = off)
+  dot ports           what's listening, which project / branch / worktree it's from, its URL
+                      (dot ports kill 5173, dot ports open 5173, --json)
+  dot name            https://<repo>.localhost → this repo's dev server, trusted certificate
+                      (dot name api 8080, dot name rm api, dot name = list)
+  dot wrapped         your week: active time, time per project, top commands, commits,
+                      agent hours, night-shift tasks, typos fixed (--since "nov 1", --json)
+  dot credits         today so far (--yesterday); the card shows yesterday's line each morning
+
+Startup card (every new window; DOT_HELLO=0 off, =compact one line)
+  anvil colour        this machine (DOT_MACHINE_COLOR) · the project's inside a repo ·
+                      glowing at night · the client's logo in share mode
+  right side          OS, uptime, battery, disk, RAM · agents waiting · night shift · CI ·
+                      commits not pushed
+  underneath          next meeting (DOT_CALENDAR_ICS) · setup left · yesterday · 💡 tip
+  dot hello setup     logins and setup still missing on this machine (--dismiss)
+  dot tip             today's tip · dot tip next · dot tip all
+  dot fetch           the card with sparks (the first window of the day gets them too)
 
 Neovim
   Alt+↑ / Alt+↓       add cursor above / below (multi-cursor)
@@ -133,10 +165,29 @@ bw_ready() {
 
 ATUIN_BW_ITEM="atuin sync key"
 
+# atuin's own error is printed above this; say what usually fixes it. Only
+# commands that keep your history: nothing here deletes or re-encrypts.
+sync_failed() {
+    cat >&2 <<EOF
+
+dot sync-history: atuin couldn't sync (its error is above). What usually helps:
+  login expired, wrong password    atuin logout, then dot sync-history again
+  "incorrect key", can't decrypt   this machine's key isn't the account's: atuin logout,
+                                   then dot sync-history (it reads the key from Bitwarden,
+                                   note "$ATUIN_BW_ITEM", or asks for it)
+  still the key afterwards         atuin store verify shows which local records need the old key
+  no network / server down         try again later; history keeps working locally
+Never put the key on a command line: it would land in your shell history.
+EOF
+    exit 1
+}
+
 sync_history() {
     command -v atuin >/dev/null || { echo "atuin isn't installed (run install.sh)"; exit 1; }
     if [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/session" ]; then
-        echo "Already syncing:"; atuin status 2>/dev/null | sed -n '1,6p'; atuin sync; return
+        echo "Already syncing:"; atuin status 2>/dev/null | sed -n '1,6p' || true
+        atuin sync || sync_failed
+        return
     fi
     echo "Sync shell history (Ctrl+R, and the grey suggestions in zsh) between your"
     echo "machines. End-to-end encrypted: the server only stores encrypted data; the"
@@ -173,15 +224,67 @@ sync_history() {
             fi
             ;;
     esac
-    atuin sync && echo "✓ history synced; it keeps syncing in the background"
+    atuin sync || sync_failed
+    echo "✓ history synced; it keeps syncing in the background"
+}
+
+# The session server's process (tests use their own name, so they can never
+# end your real sessions).
+MUX="${DOT_MUX_PATTERN:-wezterm-mux-server}"
+
+# Claude Code sessions running inside WezTerm's tabs: a `claude` process
+# whose parents include the session server.
+agents_in_sessions() {
+    local n=0 pid p args
+    for pid in $(pgrep -x claude 2>/dev/null); do
+        p="$pid"
+        while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+            args="$(ps -o args= -p "$p" 2>/dev/null)"
+            case "$args" in *"$MUX"*) n=$((n + 1)); break ;; esac
+            p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+        done
+    done
+    echo "$n"
+}
+
+# Tabs live in WezTerm's session server and survive closing the window, so a
+# tab keeps the setup its shell started with (shell functions, prompt hooks,
+# the startup card). After an upgrade, end the server: reopening WezTerm then
+# starts every tab with the new setup. `dot upgrade` usually runs in one of
+# those tabs, so the server is ended a few seconds later by a process that
+# outlives the tab, after everything else is done.
+restart_sessions() {
+    pgrep -f "$MUX" >/dev/null 2>&1 || return 0
+    local agents a delay="${DOT_SESSIONS_DELAY:-3}"
+    agents="$(agents_in_sessions)"
+    if [ "$agents" -gt 0 ]; then
+        if [ -t 0 ]; then
+            printf '%s Claude session(s) are running in your WezTerm tabs; restarting ends them. Restart now? [y/N] ' "$agents"
+            read -r a || a=n
+        else
+            a=n
+        fi
+        case "$a" in
+            y|Y|yes) ;;
+            *) echo "Kept your WezTerm sessions: new tabs have the update, tabs from before keep the old setup."
+               # shellcheck disable=SC2016
+               echo '  `dot sessions restart` when the agents are done.'
+               return 0 ;;
+        esac
+    fi
+    echo "↻ Restarting WezTerm's sessions so every tab gets the new setup: WezTerm closes in ${delay} s — open it again."
+    # shellcheck disable=SC2016
+    echo '  (`dot upgrade --keep-sessions` skips this; dot save-game / load-game keep a workspace)'
+    nohup sh -c "sleep $delay; pkill -f '$MUX'" >/dev/null 2>&1 &
 }
 
 sessions() {
+    if [ "${1:-}" = restart ]; then restart_sessions; return; fi
     command -v wezterm >/dev/null || { echo "wezterm not found"; exit 1; }
     if [ "${1:-}" = kill ]; then
         printf 'End ALL WezTerm sessions, including running programs? [y/N] '
         read -r a; case "$a" in y|Y|yes) ;; *) exit 0 ;; esac
-        if pkill -f wezterm-mux-server; then echo "✓ session server stopped"; else echo "no session server running"; fi
+        if pkill -f "$MUX"; then echo "✓ session server stopped"; else echo "no session server running"; fi
         return
     fi
     wezterm cli --prefer-mux list 2>/dev/null || echo "no session server running (persistent sessions off?)"
@@ -204,6 +307,8 @@ case "${1:-help}" in
         # used to stop everything with git's message. Now: local edits are
         # stashed and put back, any other problem is explained, and the tools
         # are upgraded either way.
+        keep=0
+        [ "${2:-}" = --keep-sessions ] && keep=1
         pull_problem=""
         branch=$(git -C "$DOT" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
         if [ -z "$branch" ]; then
@@ -230,6 +335,7 @@ case "${1:-help}" in
             [ -n "$pull_problem" ] && printf 'dot upgrade: and the dotfiles were NOT pulled: %s\n' "$pull_problem" >&2
             exit "$rc"
         fi
+        [ "$keep" = 1 ] || restart_sessions
         if [ -n "$pull_problem" ]; then
             printf '\ndot upgrade: tools upgraded, but the dotfiles were NOT pulled: %s\n' "$pull_problem" >&2
             exit 1
@@ -262,12 +368,37 @@ case "${1:-help}" in
         shift
         exec "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/dot-new" "$@"
         ;;
+    hello|fetch|tip)
+        here="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
+        case "$1" in
+            hello) shift; exec "$here/dot-hello" "$@" ;;
+            fetch) shift; exec "$here/dot-hello" fetch "$@" ;;
+            tip) shift; exec "$here/dot-tip" "$@" ;;
+        esac
+        ;;
+    ports|name)
+        tool="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/dot-ports"
+        if [ "$1" = name ]; then shift; exec "$tool" name "$@"; fi
+        shift
+        exec "$tool" "$@"
+        ;;
+    wrapped|credits)
+        tool="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/dot-wrapped"
+        sub="$1"; shift
+        if command -v uv >/dev/null 2>&1; then
+            exec uv run --quiet --script "$tool" "$sub" "$@"
+        elif python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+            exec python3 "$tool" "$sub" "$@"
+        else
+            echo "dot: needs uv or Python 3.11+ (run install.sh)" >&2; exit 1
+        fi
+        ;;
     mode|invite|try)
         tool="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/dot-$1"
         shift
         exec "$tool" "$@"
         ;;
-    night|recall|habits|janitor|evolve)
+    night|recall|habits|janitor|evolve|find)
         tool="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/dot-$1"
         shift
         if command -v uv >/dev/null 2>&1; then

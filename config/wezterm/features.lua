@@ -19,6 +19,7 @@
 --     persistent_sessions = false,                 -- default true
 --     wayland = true,                              -- Linux; default: XWayland
 --     project_colors = { ["kaine-forge"] = "#f5a97f" },
+--     glass = true,                                -- frosted window; default: macOS/KDE on
 --   }
 
 local wezterm = require("wezterm")
@@ -360,6 +361,7 @@ end
 --     (machine.lua: night = false turns it off, night_hours = {22, 7})
 
 local base_background -- config.background as written in config.lua (set in apply)
+local base_window_frame
 local base_font_size
 
 local function is_night()
@@ -368,6 +370,40 @@ local function is_night()
     local h = tonumber(os.date("%H"))
     if from > to then return h >= from or h < to end
     return h >= from and h < to
+end
+
+-- Cursor colour = what state you're in (the active pane decides):
+--   red     the last command failed (until you run the next one)
+--   purple  Claude Code is working in this pane
+--   green   otherwise
+wezterm.GLOBAL.failed = wezterm.GLOBAL.failed or {}
+-- Alt+q opens the "leader" key table (see M.apply_leader); the old LEADER
+-- modifier counts too, in case a machine still sets config.leader.
+-- wezterm.GLOBAL.leader[window id] = when the hints go away (ms). Set by
+-- Alt+q itself, so the hints don't wait for the key table to show up.
+wezterm.GLOBAL.leader = wezterm.GLOBAL.leader or {}
+local function now_ms() return os.time() * 1000 end
+function M.leader_on(window)
+    local until_ms = wezterm.GLOBAL.leader[tostring(window:window_id())]
+    if until_ms and until_ms > now_ms() then return true end
+    return window:active_key_table() == "leader" or window:leader_is_active()
+end
+
+local function cursor_color(window, pane)
+    -- (not for the Alt+q leader: changing the config overrides reloads the
+    -- window's config, which drops the active key table — the hints show it)
+    if window:leader_is_active() then return "#f5a97f" end
+    local id = tostring(pane:pane_id())
+    if wezterm.GLOBAL.failed[id] then return "#ed8796" end
+    local agent = wezterm.GLOBAL.agents and wezterm.GLOBAL.agents[id]
+    if agent and agent.state == "working" then return "#c6a0f6" end
+    return "#a6da95"
+end
+
+-- Tab bar background: a light tint of the project's colour
+function M.bar_color(color)
+    local base = (base_colors and base_colors.tab_bar and base_colors.tab_bar.background) or "#1f2330"
+    return color and blend(color, base, 0.12) or base
 end
 
 local function compose(window, pane)
@@ -379,7 +415,9 @@ local function compose(window, pane)
     local night = is_night()
     local share = M.sharing()
     if share and not M.share_allows(cwd_of(pane:get_current_working_dir())) then color = nil end
+    local cursor = cursor_color(window, pane)
     local sig = (color or "-") .. (flash and "|flash" or "") .. (night and "|night" or "") .. (share and "|share" or "")
+        .. "|" .. cursor
     if wezterm.GLOBAL.applied[wid] == sig then return end
     wezterm.GLOBAL.applied[wid] = sig
 
@@ -387,8 +425,30 @@ local function compose(window, pane)
     local base_bg = (base_colors and base_colors.tab_bar and base_colors.tab_bar.background) or "#1f2330"
     local colors = copy(base_colors) or {}
     colors.tab_bar = colors.tab_bar or {}
-    colors.tab_bar.background = color and blend(color, base_bg, 0.22) or base_bg
+    local bar = M.bar_color(color)
+    colors.tab_bar.background = bar
+    -- the + button: no box of its own, just a glyph on the bar
+    colors.tab_bar.new_tab = { bg_color = bar, fg_color = "#8087a2" }
+    colors.tab_bar.new_tab_hover = { bg_color = bar, fg_color = "#cad3f5", intensity = "Bold" }
+    -- cursor: green / orange leader / red failed / purple agent working
+    colors.cursor_bg = cursor
+    colors.cursor_border = cursor
+    colors.cursor_fg = "#1e2030"
+    -- divider between splits and a thin window edge in the project's colour
+    colors.split = color or "#494d64"
     overrides.colors = colors
+    colors.tab_bar.inactive_tab_edge = bar
+    -- window_frame overrides replace the whole table: start from config.lua's
+    local frame = copy(base_window_frame) or {}
+    local edge = color and "2px" or "0px"
+    local edge_color = color or base_bg
+    frame.border_left_width, frame.border_right_width = edge, edge
+    frame.border_top_width, frame.border_bottom_width = edge, edge
+    frame.border_left_color, frame.border_right_color = edge_color, edge_color
+    frame.border_top_color, frame.border_bottom_color = edge_color, edge_color
+    -- the fancy tab bar's background
+    frame.active_titlebar_bg, frame.inactive_titlebar_bg = bar, bar
+    overrides.window_frame = frame
 
     if base_background then
         local bg = copy(base_background)
@@ -408,28 +468,30 @@ local function compose(window, pane)
     window:set_config_overrides(overrides)
 end
 
--- Called from update-status: project badge (+ applies the overrides above)
+-- Called from update-status: what sits left of the tabs (+ applies the
+-- overrides above): leader waiting, screen sharing, the active project.
+-- Plain coloured text, no background: the fancy tab bar draws status text
+-- taller than the tabs, so a filled badge can't line up with them.
 function M.project_status(window, pane)
     pcall(compose, window, pane)
     local share = M.sharing()
-    if share then
-        return {
-            { Background = { Color = "#ed8796" } },
-            { Foreground = { Color = "#1e2030" } },
-            { Attribute = { Intensity = "Bold" } },
-            { Text = " ● SHARING · " .. (share.label or "") .. " " },
-            "ResetAttributes",
-        }
-    end
     local name, color = M.project(pane:get_current_working_dir())
-    if not name then return {} end
-    return {
-        { Background = { Color = color } },
-        { Foreground = { Color = "#1e2030" } },
-        { Attribute = { Intensity = "Bold" } },
-        { Text = " " .. name .. " " },
-        "ResetAttributes",
-    }
+    if share and not M.share_allows(cwd_of(pane:get_current_working_dir())) then name, color = nil, nil end
+    local out = {}
+    local function add(fg, text)
+        table.insert(out, { Foreground = { Color = fg } })
+        table.insert(out, { Attribute = { Intensity = "Bold" } })
+        table.insert(out, { Text = text .. "   " })
+        table.insert(out, "ResetAttributes")
+    end
+    if M.leader_on(window) then return M.leader_hints() end
+    if share then
+        add("#ed8796", "● SHARING · " .. (share.label or ""))
+    end
+    if name then
+        add(color, wezterm.nerdfonts.dev_git .. " " .. name)
+    end
+    return out
 end
 
 local function flash_failure(window)
@@ -775,6 +837,8 @@ wezterm.on("user-var-changed", function(window, pane, name, value)
             msg = (msg ~= "" and msg) or (prev and prev.msg) or "",
             since = (prev and prev.state == state) and prev.since or os.time(),
         }
+        local ap = window:active_pane()
+        if ap then pcall(compose, window, ap) end -- purple cursor while it works
         if state == "working" or looking_at(window, pane) then
             wezterm.GLOBAL.agent[id] = nil
             return
@@ -793,7 +857,14 @@ wezterm.on("user-var-changed", function(window, pane, name, value)
             if ap then pcall(compose, gw, ap) end
         end
     elseif name == "dot_fail" then
+        wezterm.GLOBAL.failed[tostring(pane:pane_id())] = true
         flash_failure(window)
+    elseif name == "dot_prog" then
+        -- a new command started: the red "last one failed" cursor is over
+        if value ~= "" then
+            wezterm.GLOBAL.failed[tostring(pane:pane_id())] = nil
+            pcall(compose, window, window:active_pane() or pane)
+        end
     elseif name == "dot_open" then
         if value ~= "" then open_project(window, pane, value) end
     elseif name == "dot_done" then
@@ -1066,8 +1137,29 @@ end)
 
 -- ---------------------------------------------------- apply -----
 
+-- Frosted glass: a translucent dark tint over the blurred desktop instead of
+-- the photo. On by default where the system can blur behind a window (macOS,
+-- KDE). Stock GNOME can't, so Linux keeps the photo unless machine.lua says
+-- glass = true (pair it with the "Blur my Shell" extension for the blur).
+local function use_glass()
+    if machine.glass ~= nil then return machine.glass == true end
+    if wezterm.target_triple:find("darwin") then return true end
+    return (os.getenv("XDG_CURRENT_DESKTOP") or ""):find("KDE") ~= nil
+end
+
 function M.apply(config)
+    -- a config reload must re-apply the window overrides (colours, cursor…)
+    wezterm.GLOBAL.applied = {}
+    if use_glass() then
+        config.window_background_opacity = 0.82
+        config.macos_window_background_blur = 30
+        config.kde_window_background_blur = true
+        config.background = {
+            { source = { Color = "#1e2030" }, width = "100%", height = "100%", opacity = 0.82 },
+        }
+    end
     base_colors = copy(config.colors)
+    base_window_frame = copy(config.window_frame)
     base_background = copy(config.background)
     base_font_size = config.font_size
 
@@ -1108,6 +1200,92 @@ function M.apply(config)
         mods = "NONE",
         action = act.SelectTextAtMouseCursor("SemanticZone"),
     })
+end
+
+
+-- ------------------------------------------------------------ leader -----
+-- Alt+q, then a key. Instead of WezTerm's LEADER modifier (no feedback until
+-- the next status update, up to a second late, and gone after 2 s) Alt+q
+-- opens a one-shot key table: the tab bar shows at once which keys do what,
+-- and it waits 4 s. Esc cancels; Alt+q twice sends
+-- Alt+q to the program. Bindings are still written as mods = "LEADER" in
+-- config.lua / here: apply_leader moves them into the table.
+local LEADER_MS = 4000
+local leader_hint_keys = {
+    { "c", "tab" }, { "x", "close" }, { "| -", "split" }, { "hjkl", "pane" },
+    { "1-9", "tab" }, { "p", "projects" }, { "a", "agents" }, { "?", "ask Claude" },
+    { "y", "copy output" }, { "Space", "select" }, { "u", "URL" }, { "w", "workspace" },
+    { "Esc", "cancel" },
+}
+
+function M.leader_hints()
+    local out = {
+        { Background = { Color = "#f5a97f" } }, { Foreground = { Color = "#1e2030" } },
+        { Attribute = { Intensity = "Bold" } },
+        { Text = " " .. wezterm.nerdfonts.md_keyboard .. " Alt+q " }, "ResetAttributes",
+        { Text = "  " },
+    }
+    for _, h in ipairs(leader_hint_keys) do
+        table.insert(out, { Foreground = { Color = "#f5a97f" } })
+        table.insert(out, { Attribute = { Intensity = "Bold" } })
+        table.insert(out, { Text = h[1] })
+        table.insert(out, "ResetAttributes")
+        table.insert(out, { Foreground = { Color = "#a5adcb" } })
+        table.insert(out, { Text = " " .. h[2] .. "   " })
+    end
+    return out
+end
+
+local function refresh_status(window)
+    local pane = window:active_pane()
+    if not pane then return end
+    window:set_left_status(wezterm.format(M.project_status(window, pane)))
+end
+
+-- after the action ran and the one-shot table popped
+local function leader_off(window)
+    wezterm.GLOBAL.leader[tostring(window:window_id())] = nil
+    wezterm.time.call_after(0.05, function() refresh_status(window) end)
+end
+wezterm.on("dot-leader-done", function(window, _) leader_off(window) end)
+wezterm.on("dot-leader-on", function(window, _)
+    wezterm.GLOBAL.leader[tostring(window:window_id())] = now_ms() + LEADER_MS
+    refresh_status(window)
+    -- timed out without a key: put the normal status back
+    wezterm.time.call_after(LEADER_MS / 1000 + 0.2, function()
+        if window:active_key_table() ~= "leader" then leader_off(window) end
+    end)
+end)
+
+function M.apply_leader(config)
+    local trigger = config.leader or { key = "q", mods = "ALT" }
+    config.leader = nil
+    local tbl = {}
+    local keep = {}
+    for _, k in ipairs(config.keys or {}) do
+        local mods = k.mods or ""
+        if mods:find("LEADER") then
+            mods = mods:gsub("LEADER", ""):gsub("^|", ""):gsub("|$", ""):gsub("||", "|")
+            table.insert(tbl, {
+                key = k.key, mods = mods == "" and "NONE" or mods,
+                action = act.Multiple { k.action, act.EmitEvent "dot-leader-done" },
+            })
+        else
+            table.insert(keep, k)
+        end
+    end
+    table.insert(tbl, { key = "Escape", mods = "NONE", action = act.Multiple { act.PopKeyTable, act.EmitEvent "dot-leader-done" } })
+    table.insert(tbl, { key = trigger.key, mods = trigger.mods, action = act.Multiple {
+        act.SendKey { key = trigger.key, mods = trigger.mods }, act.EmitEvent "dot-leader-done" } })
+    config.key_tables = config.key_tables or {}
+    config.key_tables.leader = tbl
+    -- ActivateKeyTable has to run as a plain action: from an action_callback
+    -- (window:perform_action) WezTerm silently doesn't push the table
+    table.insert(keep, { key = trigger.key, mods = trigger.mods, action = act.Multiple {
+        act.ActivateKeyTable { name = "leader", one_shot = true, timeout_milliseconds = LEADER_MS },
+        act.EmitEvent "dot-leader-on",
+    } })
+    config.keys = keep
 end
 
 return M

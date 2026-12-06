@@ -221,15 +221,26 @@ done
 printf '%s\t1\t1s\t%s\tcurl -H "Authorization: Bearer abc123secret" https://x\n' "$now" "$T" >> "$E"
 printf '%s\t1\t1s\t%s\tcurl -H "Authorization: Bearer abc123secret" https://x\n' "$now" "$T" >> "$E"
 printf '%s\t1\t1s\t%s\tcurl -H "Authorization: Bearer abc123secret" https://x\n' "$now" "$T" >> "$E"
+# secrets passed as arguments: a recovery phrase, a key after a flag
+phrase="alpha bravo delta echo golf hotel india juliet kilo lima mike oscar"
+for _ in 1 2 3; do
+    printf '%s\t1\t1s\t%s\tatuin store rekey "%s"\n' "$now" "$T" "$phrase" >> "$E"
+    printf '%s\t1\t1s\t%s\twallet restore "%s"\n' "$now" "$T" "$phrase" >> "$E"
+    printf '%s\t1\t1s\t%s\tvaultcli open --password hunter2secret\n' "$now" "$T" >> "$E"
+done
+# rows from `atuin import`: exit -1 (unknown), no folder — not failures
+for _ in 1 2 3 4 5; do printf '%s\t-1\t0s\tunknown\timported-cmd --flag\n' "$now" >> "$E"; done
 export DOT_EVOLVE_FROM="$E" DOT_EVOLVE_NO_DOCTOR=1
 unset DOT_EVOLVE
 rm -f "$XDG_STATE_HOME/dotfiles/evolve-last"
 out=$(python3 "$S/dot-evolve")
 check "repeated failures" '[[ "$out" == *"pnpm test --filter api"*"4×"* ]]'
+check "imported history (unknown result) isn't a failure" '[[ "$out" != *imported-cmd* ]]'
 check "command not found" '[[ "$out" == *"httpie"* ]]'
 check "repeated lookups" '[[ "$out" == *"tldr: tar"* ]]'
 check "morning ritual" '[[ "$out" == *"docker compose up"*"pnpm db:migrate"*"git pull"* ]]'
 check "secrets masked" '[[ "$out" != *abc123secret* ]]'
+check "recovery phrases and keys after a flag masked" '[[ "$out" != *"bravo delta"* && "$out" != *hunter2secret* && "$out" == *"atuin store rekey •••"* && "$out" == *"--password •••"* ]]'
 # the dotfiles repo it improves (a throwaway one with an origin)
 git init -q --bare "$T/dots-origin.git"
 git clone -q "$T/dots-origin.git" "$T/Github/dotfiles" 2>/dev/null
@@ -260,16 +271,16 @@ git -C "$U/dots" add -A && git -C "$U/dots" commit -qm "chore: init" && git -C "
 git clone -q "$U/origin.git" "$U/other" 2>/dev/null
 echo "new" > "$U/other/NEW" && git -C "$U/other" add NEW && git -C "$U/other" commit -qm "feat: new" && git -C "$U/other" push -q origin main
 echo "alias b=2" >> "$U/dots/habits.sh"   # a local edit, like dot habits makes
-out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade 2>&1); rc=$?
+out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade --keep-sessions 2>&1); rc=$?
 check "local edits don't block the pull" '[ "$rc" = 0 ] && [ -f "$U/dots/NEW" ] && grep -q "alias b=2" "$U/dots/habits.sh"'
 check "tools upgraded" 'grep -q "install --upgrade" "$U/install.log"'
 git -C "$U/dots" commit -qam "chore: local"
 echo "more" > "$U/other/MORE" && git -C "$U/other" add MORE && git -C "$U/other" commit -qm "feat: more" && git -C "$U/other" push -q origin main
 : > "$U/install.log"
-out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade 2>&1); rc=$?
+out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade --keep-sessions 2>&1); rc=$?
 check "diverged: says how to fix, still upgrades the tools" '[ "$rc" = 1 ] && [[ "$out" == *"NOT pulled"*"pull --rebase"* ]] && grep -q "install --upgrade" "$U/install.log"'
 git -C "$U/dots" switch -q -c scratch
-out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade 2>&1); rc=$?
+out=$(DOTFILES_DIR="$U/dots" bash "$S/dot" upgrade --keep-sessions 2>&1); rc=$?
 check "branch without upstream: says so" '[ "$rc" = 1 ] && [[ "$out" == *"no upstream"* ]]'
 
 echo "z typos"
@@ -286,6 +297,17 @@ if command -v zoxide >/dev/null 2>&1 && command -v fzf >/dev/null 2>&1; then
 else
     echo "  - zoxide or fzf not installed: skipped"
 fi
+
+echo "dot-fix: a stray ; in a command's name"
+printf '#!/bin/sh\n' > "$FB/hello-tool"; chmod +x "$FB/hello-tool"
+: > "$FAKE_LOG"
+out=$(bash "$S/dot-fix" "hel;o-tool --all now" 127)
+check "; typed instead of l" '[ "$out" = "hello-tool --all now" ]'
+out=$(bash "$S/dot-fix" "hello;-tool" 127)
+check "; typed by accident" '[ "$out" = "hello-tool" ]'
+check "answered without asking Claude" '[ ! -s "$FAKE_LOG" ]'
+out=$(bash "$S/dot-fix" "cd;hel;o-tool" 127)
+check "two commands in a row are left to Claude" '[ "$out" != "cdhel;o-tool" ] && [ -s "$FAKE_LOG" ]'
 
 echo "dot try"
 cat > "$FB/docker" <<'EOF'
@@ -361,6 +383,48 @@ if command -v tmux >/dev/null 2>&1; then
 else
     echo "  - tmux not installed: skipped"
 fi
+
+echo "dot upgrade restarts sessions"
+# a stand-in session server with its own name: never your real one
+# (its output goes nowhere: a killed server's orphaned sleep would hold the
+# test's output open)
+mux="dot-test-mux-$$"
+ln -s "$(command -v bash)" "$FB/$mux"
+alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q Z; }
+export DOT_MUX_PATTERN="$mux" DOT_SESSIONS_DELAY=0 DOTFILES_DIR="$DOT"
+"$FB/$mux" -c 'sleep 30; :' >/dev/null 2>&1 & srv=$!   # (two commands: bash would exec a single one and lose the name)
+sleep 0.3
+out=$(bash "$S/dot" sessions restart </dev/null)
+check "says what happens and how to skip it" '[[ "$out" == *"Restarting WezTerm"* && "$out" == *"--keep-sessions"* ]]'
+for _ in $(seq 1 30); do alive "$srv" || break; sleep 0.1; done
+check "the session server is ended" '! alive "$srv"'
+# a Claude session inside: never ended without a yes
+# a script, not a symlink to sleep: the Rust coreutils on newer Ubuntu refuse
+# to run under another name, so a `claude -> sleep` link exits at once
+mkdir -p "$T/agentbin"; printf '#!/bin/sh\nsleep "$1"\n' > "$T/agentbin/claude"; chmod +x "$T/agentbin/claude"
+"$FB/$mux" -c "\"$T/agentbin/claude\" 30 & wait" >/dev/null 2>&1 & srv=$!
+sleep 0.5
+out=$(bash "$S/dot" sessions restart </dev/null)
+sleep 0.5
+check "Claude running in a tab + nobody to ask → kept" 'alive "$srv" && [[ "$out" == *"Kept your WezTerm sessions"* ]]'
+out=$(printf 'n\n' | bash "$S/dot" sessions restart)
+check "…and it's counted" '[[ "$out" == *"1 Claude session"* ]] || [[ "$out" == *"Kept"* ]]'
+pkill -P "$srv" 2>/dev/null; kill "$srv" 2>/dev/null
+check "no session server → nothing to do" '[ -z "$(bash "$S/dot" sessions restart </dev/null)" ]'
+unset DOT_MUX_PATTERN DOT_SESSIONS_DELAY DOTFILES_DIR
+
+echo "dot sync-history"
+# a stand-in atuin that is logged in but can't sync
+mkdir -p "$T/syncbin" "$XDG_DATA_HOME/atuin"
+printf '#!/bin/sh\n[ "$1" = sync ] && { echo "Error: stand-in sync error" >&2; exit 1; }\nexit 0\n' > "$T/syncbin/atuin"
+chmod +x "$T/syncbin/atuin"
+touch "$XDG_DATA_HOME/atuin/session"
+out=$(PATH="$T/syncbin:$PATH" DOTFILES_DIR="$DOT" bash "$S/dot" sync-history 2>&1 </dev/null); rc=$?
+check "a failed sync says what to try, and still fails" '[ "$rc" != 0 ] && [[ "$out" == *"stand-in sync error"* && "$out" == *"atuin logout"* && "$out" == *"Never put the key"* ]]'
+printf '#!/bin/sh\nexit 0\n' > "$T/syncbin/atuin"
+out=$(PATH="$T/syncbin:$PATH" DOTFILES_DIR="$DOT" bash "$S/dot" sync-history 2>&1 </dev/null); rc=$?
+check "a working sync stays quiet about it" '[ "$rc" = 0 ] && [[ "$out" != *"couldn'"'"'t sync"* ]]'
+rm -f "$XDG_DATA_HOME/atuin/session"
 
 [ -n "${KEEP:-}" ] || rm -rf "$T"; echo "T=$T"
 echo

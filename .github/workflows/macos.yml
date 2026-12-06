@@ -29,7 +29,7 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       NVIM_SMOKE_WAIT_MS: "20000"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fresh home folder (Homebrew itself stays shared)
         run: |
           mkdir -p "$RUNNER_TEMP/home"
@@ -41,3 +41,9 @@ jobs:
         run: /bin/bash tests/doctor.sh --nvim
       - name: night shift / recall / habits / share mode / dot new (BSD tools, bash 3.2)
         run: /bin/bash tests/features.sh
+      - name: startup card / dot ports / dot wrapped (bash 3.2)
+        run: |
+          /bin/bash tests/hello.sh
+          /bin/bash tests/ports.sh
+          /bin/bash tests/wrapped.sh
+          /bin/bash tests/find.sh

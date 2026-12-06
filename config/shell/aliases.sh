@@ -146,6 +146,9 @@ if [ -n "$ZSH_VERSION" ]; then
     bindkey -e                                   # Emacs keys, like bash
     bindkey '^[[1;5C' forward-word               # Ctrl+→
     bindkey '^[[1;5D' backward-word              # Ctrl+←
+    bindkey '^[[1;3C' forward-word               # Alt+→ (Option on a Mac)
+    bindkey '^[[1;3D' backward-word              # Alt+←
+    bindkey '^[^M' self-insert-unmeta            # Shift+Enter (WezTerm sends Esc Enter): new line
     bindkey '^[[H' beginning-of-line             # Home
     bindkey '^[[F' end-of-line                   # End
     bindkey '^[[3~' delete-char                  # Delete
@@ -170,6 +173,12 @@ if [ -n "$ZSH_VERSION" ]; then
         . "$_dot_zp/zsh-autosuggestions/zsh-autosuggestions.zsh"
     fi
 fi
+if [ -n "$BASH_VERSION" ] && [[ $- == *i* ]]; then
+    bind '"\e[1;3C": forward-word' 2>/dev/null    # Alt+→ (Option on a Mac)
+    bind '"\e[1;3D": backward-word' 2>/dev/null   # Alt+←
+    bind '"\e[1;5C": forward-word' 2>/dev/null    # Ctrl+→
+    bind '"\e[1;5D": backward-word' 2>/dev/null   # Ctrl+←
+fi
 
 # --- bash: preexec/precmd hooks (needed by atuin and command notifications) ---
 # Must load before the prompt so Starship and the hooks below share it.
@@ -188,11 +197,14 @@ export GITHUB_USER="${GITHUB_USER:-ognjenmarcheta}"
 # --- Prompt / output marks + current folder for WezTerm (Warp-style blocks) ---
 [ -f "$HOME/.config/shell/marks.sh" ] && . "$HOME/.config/shell/marks.sh"
 
-# --- Self-healing typos: suggested fix after a failed command (F1 uses it) ----
+# --- Self-healing typos: suggested fix after a failed command (Ctrl+G uses it)
 [ -f "$HOME/.config/shell/fix.sh" ] && . "$HOME/.config/shell/fix.sh"
 
 # --- Shortcuts you accepted from `dot habits` ----------------------------------
 [ -f "$HOME/.config/shell/habits.sh" ] && . "$HOME/.config/shell/habits.sh"
+
+# --- The ByteForge card at a new shell's first prompt (dot hello) ------------
+[ -f "$HOME/.config/shell/hello.sh" ] && . "$HOME/.config/shell/hello.sh"
 
 # --- Once a day: night shift report, habits hint (dot night / dot habits) -------
 [ -f "$HOME/.config/shell/daily.sh" ] && . "$HOME/.config/shell/daily.sh"
@@ -231,7 +243,7 @@ if _dot_has carapace; then
     fi
 fi
 
-# --- navi: Ctrl+G = saved commands with blanks to fill in (~/.config/navi) ----
+# --- navi: saved commands with blanks to fill in (~/.config/navi) -----------
 if _dot_has navi; then
     export NAVI_CONFIG="$HOME/.config/navi/config.yaml"
     export NAVI_PATH="${NAVI_PATH:-$HOME/.config/navi/cheats}"
@@ -240,6 +252,44 @@ if _dot_has navi; then
     elif [ -n "$BASH_VERSION" ]; then
         eval "$(navi widget bash)"
     fi
+fi
+
+# --- Ctrl+G: one key, three jobs (after navi, which binds Ctrl+G itself) -----
+#   text on the line      plain English → the command (ai.sh; nothing runs)
+#   empty, 💡 fix shown   take the fix (fix.sh; F1 too)
+#   empty                 navi
+# Ctrl+G, not an F-key: F-keys need Fn on a MacBook and 60% keyboards have none.
+if [ -n "$ZSH_VERSION" ] && [[ -o zle ]]; then
+    _dot_ctrl_g() {
+        if [[ -n "${BUFFER//[[:space:]]/}" ]] && (( $+widgets[_ai_inline] )); then
+            zle _ai_inline
+        elif [[ -n "${_dot_fix_suggestion:-}" ]] && (( $+widgets[_dot_fix_accept] )); then
+            zle _dot_fix_accept
+        elif (( $+widgets[_navi_widget] )); then
+            zle _navi_widget
+        else
+            zle send-break
+        fi
+    }
+    zle -N _dot_ctrl_g
+    bindkey '^G' _dot_ctrl_g
+elif [ -n "$BASH_VERSION" ] && [[ $- == *i* ]]; then
+    _dot_ctrl_g_bash() {
+        if [ -n "${READLINE_LINE//[[:space:]]/}" ] && declare -F _ai_line_to_cmd >/dev/null; then
+            local reply cmd
+            printf '\033[2m… asking Claude\033[0m\r' >/dev/tty
+            reply="$(_ai_line_to_cmd "$(_ai_line_request "$READLINE_LINE")")"
+            printf '\033[2K' >/dev/tty
+            cmd="$(printf '%s\n' "$reply" | grep -v '^#')"
+            if [ -n "$cmd" ]; then READLINE_LINE="$cmd"; READLINE_POINT=${#cmd}
+            else printf '%s\n' "${reply:-ai: no answer}" >/dev/tty; fi
+        elif [ -n "${_dot_fix_failed:-}" ] && declare -F _dot_fix_accept_bash >/dev/null; then
+            _dot_fix_accept_bash
+        elif declare -F _navi_widget >/dev/null; then
+            _navi_widget
+        fi
+    }
+    bind -x '"\C-g": _dot_ctrl_g_bash' 2>/dev/null
 fi
 
 # --- Daily Node/pnpm update notice (cached, never blocks startup) -----------
@@ -309,6 +359,28 @@ if [ -n "$BASH_VERSION" ] && _dot_has zoxide && declare -F __zoxide_z_complete_h
         fi
     }
     complete -F _z_recent_complete -o filenames -- z
+fi
+
+# --- z by meaning: z "the billing thing for acme" -----------------------------
+# Two or more words that zoxide can't match → dot find picks the project by
+# what it is (README, description, client, recent commits; a local model, no
+# network). Wraps whatever z is at this point, so zoxide's own matching (and
+# any typo fallback) still comes first.
+if _dot_has zoxide && type z >/dev/null 2>&1 && [ -x "$HOME/.config/scripts/dot-find" ]; then
+    eval "$(declare -f z | sed '1s/^z *()/_dot_z_words ()/')"
+    z() {
+        local _a _d
+        for _a in "$@"; do
+            case "$_a" in -*|/*|./*|../*|'~'*) _dot_z_words "$@"; return ;; esac
+        done
+        case "$*" in *" "*) ;; *) _dot_z_words "$@"; return ;; esac
+        if command zoxide query --exclude "$PWD" -- "$@" >/dev/null 2>&1; then
+            _dot_z_words "$@"; return
+        fi
+        if _dot_has uv; then _d="$("$HOME/.config/scripts/dot-find" --cd -- "$*")" || return 1
+        else _d="$(python3 "$HOME/.config/scripts/dot-find" --cd -- "$*")" || return 1; fi
+        [ -n "$_d" ] && _dot_z_words "$_d"
+    }
 fi
 
 # --- zsh: syntax highlighting — must come after every other widget -----------
