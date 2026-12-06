@@ -260,6 +260,17 @@ check "the report never lands in the PR" '! grep -q "abc123secret\|pnpm test --f
 unset DOT_EVOLVE_FROM DOT_EVOLVE_NO_DOCTOR DOTFILES_DIR
 export DOT_EVOLVE=0
 
+echo "dot-fix: a stray ; in a command's name"
+printf '#!/bin/sh\n' > "$FB/hello-tool"; chmod +x "$FB/hello-tool"
+: > "$FAKE_LOG"
+out=$(bash "$S/dot-fix" "hel;o-tool --all now" 127)
+check "; typed instead of l" '[ "$out" = "hello-tool --all now" ]'
+out=$(bash "$S/dot-fix" "hello;-tool" 127)
+check "; typed by accident" '[ "$out" = "hello-tool" ]'
+check "answered without asking Claude" '[ ! -s "$FAKE_LOG" ]'
+out=$(bash "$S/dot-fix" "cd;hel;o-tool" 127)
+check "two commands in a row are left to Claude" '[ "$out" != "cdhel;o-tool" ] && [ -s "$FAKE_LOG" ]'
+
 echo "dot try"
 cat > "$FB/docker" <<'EOF'
 #!/usr/bin/env bash
