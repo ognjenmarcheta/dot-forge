@@ -109,7 +109,7 @@ saved in `~/.config/git/local`, which is not committed.
 
 | Command | What it does |
 |---|---|
-| `dot upgrade` | Pull the dotfiles and upgrade tools. Neovim plugins stay pinned. WezTerm's sessions restart afterwards so every tab gets the new setup (it asks first if Claude is running in a tab; `--keep-sessions` skips it) |
+| `dot upgrade` | Pull the dotfiles and upgrade tools. Neovim plugins stay pinned. Uncommitted edits are kept; if the pull can't happen it says why and still upgrades the tools. WezTerm's sessions restart afterwards so every tab gets the new setup (it asks first if Claude is running in a tab; `--keep-sessions` skips it) |
 | `dot save "msg"` | Commit and push your config edits |
 | `dot doctor` | Check that everything is installed and wired up |
 | `dot keys` | The full cheat sheet |
@@ -240,6 +240,8 @@ Short version below. Click a group for the details.
 - **History sync:** `dot sync-history` sets up atuin's end-to-end encrypted sync
   between Mac and Linux. The key goes into Bitwarden (`bw` CLI), so the next
   machine logs in without copying it by hand.
+- **`z` forgives typos:** `z web-shp` jumps to the closest folder zoxide knows
+  (fzf's ranking) and says where it went.
 - **`z` by meaning:** `z "the mandarin app"` or `z billing acme`. When zoxide
   can't match two or more words, `dot find` picks the project they describe
   from its README, description, client, top-level files and recent commits
