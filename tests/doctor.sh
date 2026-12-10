@@ -18,6 +18,7 @@ c_ok=$'\033[1;32m'; c_bad=$'\033[1;31m'; c_warn=$'\033[1;33m'; c_h=$'\033[1;34m'
 ok()   { printf '  %s✓%s %s\n' "$c_ok" "$c_off" "$*"; }
 bad()  { printf '  %s✗%s %s\n' "$c_bad" "$c_off" "$*"; fails=$((fails + 1)); }
 warn() { printf '  %s!%s %s\n' "$c_warn" "$c_off" "$*"; warns=$((warns + 1)); }
+note() { printf '  %s·%s %s\n' "$c_h" "$c_off" "$*"; }   # optional, not a problem: not counted
 head_() { printf '\n%s%s%s\n' "$c_h" "$*" "$c_off"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -74,7 +75,7 @@ if [ -x "$HOME/.config/scripts/dot-ai" ] && have claude; then
     if "$HOME/.config/scripts/dot-ai" --check 2>/dev/null; then ok "AI features use your Claude subscription"
     else warn "Claude Code isn't on your subscription login — AI features off (dot-ai --check)"; fi
 fi
-if [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/session" ]; then ok "atuin history sync on"; else warn "history not synced between machines — run: dot sync-history"; fi
+if [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/session" ]; then ok "atuin history sync on"; else note "history sync off (optional, for more than one machine: dot sync-history)"; fi
 if [ "$OS" = Linux ] && [ -z "${CI:-}" ]; then
     if [ -x /usr/bin/wezterm ]; then ok "WezTerm (regular build — sessions survive closing the window)"
     else warn "WezTerm isn't the regular build (Flatpak?) — re-run install.sh"; fi
