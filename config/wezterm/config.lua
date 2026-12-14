@@ -26,7 +26,6 @@ config = {
     -- With persistent sessions, × always asks "Really kill this tab?" (hard-coded
     -- in WezTerm for session-server tabs); Cmd+W / Ctrl+Shift+W close at once.
     use_fancy_tab_bar = true,
-    show_close_tab_button_in_tabs = true,
     window_frame = {
         font = wezterm.font("JetBrains Mono", { weight = "Bold" }),
         font_size = 11.5,
@@ -390,5 +389,12 @@ config.mouse_bindings = {
         mouse_reporting = true,
     },
 }
+
+-- Options only builds newer than the 20240203 release know. The Homebrew cask
+-- (macOS) is still that release, and it opens a "Configuration Error" window
+-- for every field it doesn't recognise.
+if wezterm.version > "20240203-999999" then
+    config.show_close_tab_button_in_tabs = true
+end
 
 return config

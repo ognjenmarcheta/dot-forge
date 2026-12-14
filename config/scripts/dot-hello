@@ -234,7 +234,8 @@ agents_text() { # agent-notify's per-session files: ● waiting (12 h) · ⟳ wo
     [ -d "$dir" ] || return 0
     recent="$(find "$dir" -type f -mmin -120 2>/dev/null)"
     while IFS= read -r f; do
-        read -r st _ < "$f" 2>/dev/null || continue
+        [ -n "$f" ] || continue # an empty find still yields one blank line
+        read -r st _ 2>/dev/null < "$f" || continue
         case "$st" in
             waiting) w=$(( w + 1 )) ;;
             working) case "$recent" in *"$f"*) k=$(( k + 1 )) ;; esac ;;

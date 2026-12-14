@@ -1153,7 +1153,10 @@ function M.apply(config)
     if use_glass() then
         config.window_background_opacity = 0.82
         config.macos_window_background_blur = 30
-        config.kde_window_background_blur = true
+        -- newer than WezTerm 20240203 only; the macOS cask rejects it
+        if not wezterm.target_triple:find("darwin") and wezterm.version > "20240203-999999" then
+            config.kde_window_background_blur = true
+        end
         config.background = {
             { source = { Color = "#1e2030" }, width = "100%", height = "100%", opacity = 0.82 },
         }
