@@ -29,6 +29,26 @@ local function truncate_title(title, max_width)
     return title:sub(1, max_width - 1) .. "…"
 end
 
+-- Persistent sessions: opening WezTerm reattaches to shells that are already
+-- running, so no new shell starts and shows the hello card. Ask the panes in
+-- view that sit idle at a zsh prompt to show it (~/.config/shell/hello.sh
+-- binds the key and sets dot_hello; dot_prog is set while a command runs).
+wezterm.on("gui-attached", function(_)
+    local workspace = mux.get_active_workspace()
+    for _, win in ipairs(mux.all_windows()) do
+        if win:get_workspace() == workspace then
+            local tab = win:active_tab()
+            local pane = tab and tab:active_pane()
+            if pane then
+                local vars = pane:get_user_vars()
+                if vars.dot_hello == "1" and (vars.dot_prog or "") == "" and vars.IS_NVIM ~= "true" then
+                    pane:send_text("\x1b[5999~")
+                end
+            end
+        end
+    end
+end)
+
 -- wezterm.on("gui-startup", function()
 --     local _, _, window = mux.spawn_window({})
 --     window:gui_window():maximize()

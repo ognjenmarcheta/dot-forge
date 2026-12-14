@@ -590,6 +590,7 @@ EOF
     [ -n "$credits" ] && brief+=("$credits")
     [ -n "$wrapped" ] && brief+=("$wrapped")
     [ -n "$tip" ] && brief+=("${D}💡 $tip${R}")
+    brief+=("⌨  ${D}every key binding — ${R}dot keys")
     if [ ${#brief[@]} -gt 0 ]; then
         out="$out"$'\n'
         for l in "${brief[@]}"; do out="$out  $l"$'\n'; done
