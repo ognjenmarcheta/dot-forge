@@ -85,6 +85,12 @@ git clone -q "$T/origin.git" "$T/Github/web" 2>/dev/null
 DOT_HELLO_NO_REFRESH='' hello --refresh
 check "refresh counts commits on no remote" '[ "$(cat "$C/hello/unpushed")" = "$(printf "1\t1")" ]'
 check "card: commits not pushed" 'hello show | plain | grep -q "1 commit in 1 repo not pushed"'
+(cd "$T/Github/web" && git remote set-head origin main >/dev/null && git push -q origin main 2>/dev/null && git reset -q --hard HEAD~1)
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
+check "card: dotfiles behind origin point to dot upgrade" 'hello show | plain | grep -q "1 new commit on origin — dot upgrade"'
+(cd "$T/Github/web" && git pull -q --ff-only origin main 2>/dev/null)
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
+check "…and nothing once pulled" '! hello show | plain | grep -q "on origin"'
 printf '%s\t%s\t%s\n' "$(( $(date +%s) + 600 ))" "14:30" "Acme weekly" > "$C/hello/next-meeting"
 check "next meeting, with minutes to go" 'hello show | plain | grep -Eq "📅 14:30 Acme weekly in (9|10) min"'
 printf '%s\t%s\t%s\n' "$(( $(date +%s) - 7200 ))" "08:00" "Old" > "$C/hello/next-meeting"

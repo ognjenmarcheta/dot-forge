@@ -127,6 +127,13 @@ if [ -z "${CI:-}" ]; then
 fi
 
 head_ "git"
+if [ -z "${CI:-}" ]; then
+    # as of the last fetch (nothing is fetched here): fixes merged on origin
+    # that this machine doesn't run yet
+    dots_behind="$(git -C "$DOT" rev-list --count HEAD..origin/HEAD 2>/dev/null || echo 0)"
+    if [ "${dots_behind:-0}" -gt 0 ] 2>/dev/null; then warn "dotfiles are $dots_behind commit(s) behind origin — run: dot upgrade"
+    else ok "dotfiles up to date with origin (as of the last fetch)"; fi
+fi
 if [ "$(git config --get core.pager)" = delta ]; then ok "git uses delta"; else bad "git config not picked up (core.pager)"; fi
 if git config --get user.email >/dev/null; then ok "identity: $(git config --get user.name) <$(git config --get user.email)>"; else warn "no git identity — put it in ~/.config/git/local"; fi
 
