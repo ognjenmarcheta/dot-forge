@@ -359,7 +359,8 @@ Short version below. Click a group for the details.
 - **Startup card:** every new window opens with the ByteForge anvil (drawn in
   text) and what's worth knowing: OS, uptime, battery, disk, RAM, Claude agents
   waiting, night-shift results, the CI runner, unpushed commits, dotfiles
-  commits you haven't pulled yet (`dot upgrade`), your next meeting, setup still missing, yesterday's credits and a 💡 tip. The anvil
+  commits you haven't pulled yet (`dot upgrade`), your next meeting, setup
+  still missing, yesterday's credits and a 💡 tip. The anvil
   takes this machine's colour (`DOT_MACHINE_COLOR`), the project's colour in a
   repo, glows after 22:00, and shows the client's logo in share mode. It takes
   ~40 ms. Narrow splits get one line, and scripts and agents get nothing.
