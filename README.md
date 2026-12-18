@@ -294,7 +294,8 @@ Short version below. Click a group for the details.
   (failing commands, "command not found", repeated lookups, slow commands,
   `dot doctor` warnings), improves the dotfiles in a worktree, runs the tests
   and opens a **draft PR**. Secrets are masked, and client names stay out.
-  `DOT_EVOLVE=0` = off.
+  `DOT_EVOLVE=0` = off. While this machine's dotfiles are behind origin, doctor's
+  warnings are left out (they may be fixed already): `dot upgrade` first.
 
 </details>
 
@@ -357,8 +358,8 @@ Short version below. Click a group for the details.
 
 - **Startup card:** every new window opens with the ByteForge anvil (drawn in
   text) and what's worth knowing: OS, uptime, battery, disk, RAM, Claude agents
-  waiting, night-shift results, the CI runner, unpushed commits, your next
-  meeting, setup still missing, yesterday's credits and a 💡 tip. The anvil
+  waiting, night-shift results, the CI runner, unpushed commits, dotfiles
+  commits you haven't pulled yet (`dot upgrade`), your next meeting, setup still missing, yesterday's credits and a 💡 tip. The anvil
   takes this machine's colour (`DOT_MACHINE_COLOR`), the project's colour in a
   repo, glows after 22:00, and shows the client's logo in share mode. It takes
   ~40 ms. Narrow splits get one line, and scripts and agents get nothing.

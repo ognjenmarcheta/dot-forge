@@ -187,8 +187,12 @@ def report() -> dict:
     out["slow"] = [{"cmd": mask(k), "median_s": round(m), "times": n} for m, k, n in sorted(slow, reverse=True) if m >= 45][:5]
 
     # 6. what dot doctor warns about
+    # (not from a checkout that is behind origin: its doctor is old too, and the
+    # night shift works from origin, where those warnings may be fixed already)
     doctor = dotfiles_repo() / "tests" / "doctor.sh"
-    if doctor.exists() and not os.environ.get("DOT_EVOLVE_NO_DOCTOR"):
+    if not os.environ.get("DOT_EVOLVE_NO_DOCTOR"):
+        out["behind"] = behind(dotfiles_repo())
+    if doctor.exists() and not out.get("behind") and not os.environ.get("DOT_EVOLVE_NO_DOCTOR"):
         try:
             r = subprocess.run(["bash", str(doctor)], capture_output=True, text=True, timeout=90)
             clean = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
@@ -196,6 +200,21 @@ def report() -> dict:
         except subprocess.TimeoutExpired:
             pass
     return out
+
+
+def behind(repo: Path) -> int:
+    """Commits origin's default branch has that this checkout doesn't (as of the last fetch)."""
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "rev-list", "--count", "HEAD..origin/HEAD"],
+                           capture_output=True, text=True, timeout=20)
+        return int(r.stdout.strip() or 0) if r.returncode == 0 else 0
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+
+
+def behind_note(rep: dict) -> str:
+    n = rep.get("behind", 0)
+    return f"dotfiles are {n} commit(s) behind origin, so `dot doctor`'s warnings were left out (they may be fixed already) — run: dot upgrade" if n else ""
 
 
 def worth_it(rep: dict) -> bool:
@@ -289,10 +308,13 @@ def main():
     if a.json:
         print(json.dumps(rep, indent=2))
         return
+    note = behind_note(rep)
     if not worth_it(rep):
-        print("No friction worth fixing this week. 🎉")
+        print("No friction worth fixing this week. 🎉" + (f"\n\033[2m{note}\033[0m" if note else ""))
         return
     print(render(rep))
+    if note:
+        print(f"\n\033[2m{note}\033[0m")
     if a.queue:
         print()
         queue(rep)
