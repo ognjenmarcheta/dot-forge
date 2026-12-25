@@ -350,13 +350,19 @@ refresh() {
         if [ "${n:-0}" -gt 0 ]; then total=$(( total + n )); repos=$(( repos + 1 )); fi
     done
     printf '%s\t%s\n' "$total" "$repos" > "$cache/unpushed"
-    # the dotfiles themselves: merged on origin, not pulled here yet (as of the
-    # last fetch — nothing is fetched here)
-    n="$(git -C "${DOTFILES_DIR:-$here/../..}" rev-list --count HEAD..origin/HEAD 2>/dev/null)" || n=0
+    # the dotfiles themselves: merged on origin, not pulled here yet. Fetched
+    # once a day (quietly, never asking for a password): nothing else fetches
+    # them between two `dot upgrade`s, so the count would stay 0 for weeks.
+    local today dots="${DOTFILES_DIR:-$here/../..}"
+    today="$(date +%F)"
+    if [ "$(sed -n 1p "$cache/dotfiles-fetch-day" 2>/dev/null)" != "$today" ]; then
+        GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=5}" \
+            git -C "$dots" fetch --quiet origin </dev/null >/dev/null 2>&1 && echo "$today" > "$cache/dotfiles-fetch-day"
+    fi
+    n="$(git -C "$dots" rev-list --count HEAD..origin/HEAD 2>/dev/null)" || n=0
     printf '%s\n' "${n:-0}" > "$cache/dotfiles-behind"
     # agent sessions nobody heard from in a day
     find "${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/agents" -type f -mmin +1440 -exec rm -f {} + 2>/dev/null
-    local today; today="$(date +%F)"
     # tip of the day: dot tip works out which features you haven't used yet
     if [ "$(sed -n 1p "$cache/tip-day" 2>/dev/null)" != "$today" ] && [ -x "$here/dot-tip" ]; then
         "$here/dot-tip" --refresh >/dev/null 2>&1 && echo "$today" > "$cache/tip-day"

@@ -82,7 +82,7 @@ check "CI runner" '[[ "$p" == *"runner up"* ]]'
 git init -q --bare "$T/origin.git"
 git clone -q "$T/origin.git" "$T/Github/web" 2>/dev/null
 (cd "$T/Github/web" && echo a > a && git add a && git commit -qm one && git push -q origin main 2>/dev/null && echo b > b && git add b && git commit -qm two)
-DOT_HELLO_NO_REFRESH='' hello --refresh
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh   # (DOTFILES_DIR: never fetch the real repo from a test)
 check "refresh counts commits on no remote" '[ "$(cat "$C/hello/unpushed")" = "$(printf "1\t1")" ]'
 check "card: commits not pushed" 'hello show | plain | grep -q "1 commit in 1 repo not pushed"'
 (cd "$T/Github/web" && git remote set-head origin main >/dev/null && git push -q origin main 2>/dev/null && git reset -q --hard HEAD~1)
@@ -91,6 +91,16 @@ check "card: dotfiles behind origin point to dot upgrade" 'hello show | plain | 
 (cd "$T/Github/web" && git pull -q --ff-only origin main 2>/dev/null)
 DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
 check "…and nothing once pulled" '! hello show | plain | grep -q "on origin"'
+# merged on origin from another machine: only a fetch can know (once a day)
+git clone -q "$T/origin.git" "$T/other" 2>/dev/null
+(cd "$T/other" && echo c > c && git add c && git commit -qm three && git push -q origin main 2>/dev/null)
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
+check "refresh fetches the dotfiles only once a day" '! hello show | plain | grep -q "on origin"'
+rm -f "$C/hello/dotfiles-fetch-day"
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
+check "…and then sees what another machine pushed" 'hello show | plain | grep -q "1 new commit on origin — dot upgrade"'
+(cd "$T/Github/web" && git pull -q --ff-only origin main 2>/dev/null)
+DOTFILES_DIR="$T/Github/web" DOT_HELLO_NO_REFRESH='' hello --refresh
 printf '%s\t%s\t%s\n' "$(( $(date +%s) + 600 ))" "14:30" "Acme weekly" > "$C/hello/next-meeting"
 check "next meeting, with minutes to go" 'hello show | plain | grep -Eq "📅 14:30 Acme weekly in (9|10) min"'
 printf '%s\t%s\t%s\n' "$(( $(date +%s) - 7200 ))" "08:00" "Old" > "$C/hello/next-meeting"
