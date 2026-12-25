@@ -236,7 +236,7 @@ Short version below. Click a group for the details.
 - **Tools:** `ls`/`ll`/`lt` via eza (icons, git status, clickable), `cat`/`man`
   via bat, `rgf <text>` searches and opens the hit in nvim, `y` = yazi,
   `tldr`, `just`, `fx`, `xh`, and navi cheats in `config/navi/cheats` (adb,
-  docker, kubectl, git, system).
+  docker, kubectl, git, ssh keys, system).
 - **History sync:** `dot sync-history` sets up atuin's end-to-end encrypted sync
   between Mac and Linux. The key goes into Bitwarden (`bw` CLI), so the next
   machine logs in without copying it by hand.

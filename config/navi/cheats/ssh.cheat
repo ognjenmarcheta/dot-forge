@@ -1,0 +1,34 @@
+% ssh, keys, agent
+
+# Load a key into the agent (pick it, no path to type)
+ssh-add <key>
+
+# macOS: load a key and keep its passphrase in the keychain
+ssh-add --apple-use-keychain <key>
+
+# Which keys the agent holds right now
+ssh-add -l
+
+# "Could not open a connection to your authentication agent": start one in this shell
+eval "$(ssh-agent -s)"
+
+# "Permissions are too open": only you may read a private key
+chmod 600 <key>
+
+# Does this key still match its .pub (and is the passphrase right)
+ssh-keygen -y -f <key> | cut -d' ' -f1-2 | diff - <(cut -d' ' -f1-2 <key>.pub) && echo same key
+
+# Which key and user ssh would use for a host
+ssh -G <host> | grep -iE '^(hostname|user|port|identityfile) '
+
+# Why a login fails: the keys offered and what the server answered
+ssh -v -o BatchMode=yes <host> true 2>&1 | grep -E 'Offering|Server accepts|Authenticated|denied|No such|bad permissions'
+
+# Make a new key
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_<name> -C "<name>"
+
+# Put a public key on a server
+ssh-copy-id -i <key>.pub <host>
+
+$ key: for f in ~/.ssh/*.pub; do [ -f "${f%.pub}" ] && echo "${f%.pub}"; done
+$ host: awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?!]/) print $i }' ~/.ssh/config 2>/dev/null
