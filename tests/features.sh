@@ -268,6 +268,12 @@ check "dot doctor's warnings are in the report" '[[ "$out" == *"dot doctor warns
 git -C "$T/Github/dotfiles" reset -q --hard HEAD~1
 out=$(python3 "$S/dot-evolve")
 check "…but not from a checkout behind origin (says: dot upgrade)" '[[ "$out" != *"widget service off"* && "$out" == *"1 commit(s) behind origin"*"dot upgrade"* ]]'
+# pushed from another machine: evolve fetches before it counts
+git -C "$T/Github/dotfiles" pull -q --ff-only origin main
+git clone -q "$(git -C "$T/Github/dotfiles" remote get-url origin)" "$T/dots-other" 2>/dev/null
+(cd "$T/dots-other" && echo x > other && git add other && git commit -qm "feat: from another machine" && git push -q origin HEAD:main)
+out=$(python3 "$S/dot-evolve")
+check "…also when the new commits were never fetched here" '[[ "$out" != *"widget service off"* && "$out" == *"1 commit(s) behind origin"* ]]'
 unset DOT_EVOLVE_FROM DOTFILES_DIR
 export DOT_EVOLVE=0
 
