@@ -203,7 +203,18 @@ def report() -> dict:
 
 
 def behind(repo: Path) -> int:
-    """Commits origin's default branch has that this checkout doesn't (as of the last fetch)."""
+    """Commits origin's default branch has that this checkout doesn't.
+
+    Fetches first (quietly, never asking for a password): nothing else fetches
+    the dotfiles between two `dot upgrade`s, so "as of the last fetch" would
+    call a checkout that is weeks old up to date. Offline, the last fetch counts."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=5")
+    try:
+        subprocess.run(["git", "-C", str(repo), "fetch", "--quiet", "origin"],
+                       capture_output=True, timeout=20, env=env, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     try:
         r = subprocess.run(["git", "-C", str(repo), "rev-list", "--count", "HEAD..origin/HEAD"],
                            capture_output=True, text=True, timeout=20)
